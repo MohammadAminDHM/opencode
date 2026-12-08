@@ -1,7 +1,8 @@
 export * as SessionRunnerModel from "./model.js"
 
 import { makeLocationNode } from "@opencode/util/effect/app-node"
-import { LanguageModel } from "@opencode/ai/effect"
+import { AIError, InvalidRequestError, LanguageModel } from "@opencode/ai/effect"
+import { Api } from "@opencode/ai/internal"
 import { Model } from "@opencode/schema/model"
 import { Provider } from "@opencode/schema/provider"
 import { Context, Effect, Layer, Schema } from "effect"
@@ -33,7 +34,7 @@ export class ModelUnavailableError extends Schema.TaggedError<ModelUnavailableEr
     return `Model unavailable: ${this.providerID}/${this.modelID}`
   }
 }
-export type Error = ModelNotSelectedError | ModelUnavailableError | ModelResolver.Error
+export type Error = ModelNotSelectedError | ModelUnavailableError | ModelResolver.Error | AIError
 export type Resolved = ModelResolver.Resolved
 
 export interface Interface {
@@ -128,15 +129,26 @@ const layer = Layer.effect(
           model: ref,
         })).model
         if (model.providerID === ref.providerID && model.id === ref.id && model.variant === ref.variant)
-          return yield* resolver.resolveModel(selected.info, selected.variant)
+          return yield* withBaseURL(yield* resolver.resolveModel(selected.info, selected.variant))
         // Same provider only: the model may be hidden from the picker, and its credentials and hooks stay the selection's.
         const resolved = model.providerID === ref.providerID ? yield* resolver.resolve(model) : undefined
-        if (resolved) return resolved
+        if (resolved) return yield* withBaseURL(resolved)
         return yield* new ModelUnavailableError({ providerID: model.providerID, modelID: model.id })
       }),
     })
   }),
 )
+
+// A package that builds its base URL from settings or the environment defers it. Read it for each request, as the AI
+// package does before sending, so request hooks and learned per-route flags see the URL; bad settings fail as that
+// request's invalid-request error.
+const withBaseURL = (resolved: Resolved) =>
+  resolved.model.api.baseURL !== undefined
+    ? Effect.succeed(resolved)
+    : Api.resolveBaseURL(resolved.model).pipe(
+        Effect.map((api) => ({ ...resolved, model: LanguageModel.update(resolved.model, { api }) })),
+        Effect.mapError((error) => new AIError({ reason: new InvalidRequestError({ message: error.message }) })),
+      )
 
 export const node = makeLocationNode({
   service: Service,

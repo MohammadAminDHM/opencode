@@ -11,9 +11,7 @@ const configuration = (provider: string, message: string) =>
   expect.objectContaining({ _tag: "ProviderConfiguration", provider, message })
 
 // Building a model reads nothing; reading its base URL checks the settings and surfaces a bad one as a typed error.
-const readBaseURL = (selected: LanguageModel) =>
-  Endpoint.baseURL(Api.baseURL(internal(selected.api).baseURL, selected.id))
-const failure = (selected: LanguageModel) => Effect.runPromise(readBaseURL(selected).pipe(Effect.flip))
+const failure = (selected: LanguageModel) => Effect.runPromise(Api.resolveBaseURL(selected).pipe(Effect.flip))
 
 describe("provider package entrypoints", () => {
   test("maps Alibaba API entrypoints onto explicit regional routes", async () => {
@@ -656,10 +654,10 @@ const inEnv = <A, E>(effect: Effect.Effect<A, E>, env: Record<string, string | u
   Effect.runPromise(effect.pipe(withProcessEnv({ ...cloudEnv, ...env })))
 
 const baseURL = (selected: LanguageModel, env: Record<string, string | undefined> = {}) =>
-  inEnv(readBaseURL(selected), env)
+  inEnv(Api.resolveBaseURL(selected).pipe(Effect.map((api) => api.baseURL)), env)
 
 const failureIn = (selected: LanguageModel, env: Record<string, string | undefined> = {}) =>
-  inEnv(readBaseURL(selected).pipe(Effect.flip), env)
+  inEnv(Api.resolveBaseURL(selected).pipe(Effect.flip), env)
 
 const keys = { accessKeyId: "AKIDEXAMPLE", secretAccessKey: "secret" }
 

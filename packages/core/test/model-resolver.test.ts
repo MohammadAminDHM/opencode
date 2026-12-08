@@ -1,5 +1,6 @@
 import { describe, expect } from "bun:test"
 import { AI, ai, LanguageModel, Message } from "@opencode/ai/effect"
+import { Api } from "@opencode/ai/internal"
 import { ChatCompletions } from "@opencode/ai/apis"
 import { compileRequest } from "@opencode/ai/testing"
 import { ConfigProvider, Effect, Exit, Layer } from "effect"
@@ -32,12 +33,6 @@ const sent = Effect.fnUntraced(function* (model: LanguageModel) {
   if (request !== undefined) return request
   return yield* Exit.isFailure(exit) ? Effect.failCause(exit.cause) : Effect.die("no request was sent")
 })
-
-// The api-version an Azure model sends, which its package reads with the base URL when the request is sent.
-const azureQuery = (model: LanguageModel) =>
-  withConfigEnv({ AZURE_OPENAI_API_KEY: "fixture" }, () => sent(model)).pipe(
-    Effect.map((request) => new URL(request.url).searchParams.get("api-version")),
-  )
 
 interface RequestOptions {
   readonly providerID?: Provider.ID
@@ -162,14 +157,14 @@ describe("ModelResolver", () => {
         name: "responses",
         baseURL: "https://modern-resource.openai.azure.com/openai/v1",
       })
-      expect((yield* azureQuery(responses))).toBe("2025-01-01-preview")
+      expect((yield* Api.resolveBaseURL(responses)).query).toEqual({ "api-version": "2025-01-01-preview" })
       expect(chat).toMatchObject({ id: "chat-deployment", provider: "azure" })
       expect(chat.api.name).toBe("chat-completions")
       expect(deployment).toMatchObject({ id: "legacy-url-deployment", provider: "azure" })
       expect(deployment.api.baseURL).toBe(
         "https://modern-resource.openai.azure.com/openai/deployments/legacy-url-deployment",
       )
-      expect((yield* azureQuery(deployment))).toBe("2025-01-01-preview")
+      expect((yield* Api.resolveBaseURL(deployment)).query).toEqual({ "api-version": "2025-01-01-preview" })
       expect(compatible).toMatchObject({ id: "legacy-deployment", provider: "azure" })
       expect(compatible.api.baseURL).toBe("https://legacy-resource.cognitiveservices.azure.com/openai")
     }),
@@ -220,7 +215,7 @@ describe("ModelResolver", () => {
         )
 
         expect(resolved.api.baseURL).toBe("https://resource.openai.azure.com/openai/v1")
-        expect((yield* azureQuery(resolved))).toBe("v1")
+        expect((yield* Api.resolveBaseURL(resolved)).query).toEqual({ "api-version": "v1" })
       }),
     ),
   )
@@ -1390,9 +1385,7 @@ describe("ModelResolver", () => {
       expect(togetherai.options?.native).toEqual({ reasoningEffort: "high" })
       expect(String(togetherai.provider)).toBe("test-provider")
       expect(groq.api.name).toBe("chat-completions")
-      expect((yield* compileRequest(ai.request({ model: groq, prompt: "Hello", apiKey: "fixture" }))).protocol).toBe(
-        "groq-chat",
-      )
+      expect((yield* Api.resolveBaseURL(groq)).protocol.id).toBe("groq-chat")
       expect(groq.options?.native).toEqual({ reasoningEffort: "high", parallelToolCalls: false })
       expect(String(groq.provider)).toBe("test-provider")
       expect(mistral.api.name).toBe("mistral-chat")
